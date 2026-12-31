@@ -1,0 +1,150 @@
+esphome:
+  name: st7701s-test
+  friendly_name: ST7701S 376x960 Test
+  on_boot:
+    priority: -100
+    then:
+      - component.update: main_display
+
+esp32:
+  board: esp32-s3-devkitc-1
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+# Serial logs over the left USB-C port (USB-UART / CH340 bridge)
+logger:
+  level: DEBUG
+  hardware_uart: UART0
+
+# Optional: uncomment once the display works and you want Home Assistant / OTA
+# wifi:
+#   ssid: !secret wifi_ssid
+#   password: !secret wifi_password
+# api:
+# ota:
+#   - platform: esphome
+
+# Backlight (onboard boost driver controlled by BL pin -> GPIO2, steady HIGH)
+switch:
+  - platform: gpio
+    pin: GPIO2
+    name: "Display Backlight"
+    id: backlight
+    restore_mode: ALWAYS_ON
+
+# 3-wire (9-bit) SPI used only at boot to send ST7701S init commands
+spi:
+  - id: lcd_spi
+    interface: software
+    clk_pin: GPIO39   # Display SCL
+    mosi_pin: GPIO40  # Display SDA
+
+display:
+  - platform: mipi_rgb
+    id: main_display
+    model: CUSTOM
+    dimensions:
+      width: 376
+      height: 960
+    pixel_mode: 16bit
+    color_order: RGB       # Switch to BGR if Red and Blue are swapped
+    invert_colors: false   # Switch to true if colors look inverted
+
+    # 3-wire SPI init pins (no dc_pin -> ESPHome uses 9-bit 3-wire SPI)
+    spi_id: lcd_spi
+    cs_pin: GPIO38         # Display CS
+    reset_pin: GPIO47      # Display RST
+    data_rate: 1MHz
+    spi_mode: MODE0        # Try MODE3 if panel ignores init commands
+
+    # Parallel RGB sync & clock pins
+    pclk_pin: GPIO41       # Display CLK
+    de_pin: GPIO42         # Display DEN
+    hsync_pin: GPIO1       # Display HS
+    vsync_pin: GPIO21      # Display VS
+
+    # Parallel 16-bit RGB565 data pins (LSB -> MSB)
+    data_pins:
+      red:   [GPIO4, GPIO5, GPIO6, GPIO7, GPIO15]           # R0..R4
+      green: [GPIO16, GPIO17, GPIO18, GPIO8, GPIO3, GPIO9]  # G0..G5
+      blue:  [GPIO10, GPIO11, GPIO12, GPIO13, GPIO14]       # B0..B4
+
+    # Exact RGB timings from EastRising ER-TFT2.86-1 (376x960 ST7701S)
+    pclk_frequency: 16MHz
+    pclk_inverted: false   # LCD_PCLK_Falling_Rising = 0 (rising edge)
+    hsync_pulse_width: 20
+    hsync_back_porch: 20
+    hsync_front_porch: 20
+    vsync_pulse_width: 3
+    vsync_back_porch: 20
+    vsync_front_porch: 12
+
+    # Official ER-TFT2.86-1 (2.86" 376x960 ST7701S) init sequence from BuyDisplay
+    init_sequence:
+      - delay 120ms
+      - [0xFF, 0x77, 0x01, 0x00, 0x00, 0x13]
+      - [0xEF, 0x08]
+      - [0xFF, 0x77, 0x01, 0x00, 0x00, 0x10]  # Command2 BK0
+      - [0xC0, 0x78, 0x00]
+      - [0xC1, 0x0C, 0x0A]
+      - [0xC2, 0x37, 0x02]
+      - [0xC3, 0x00, 0x10, 0x08]
+      - [0xCD, 0x00]
+      - [0xCC, 0x10]
+      - [0xB0, 0x00, 0x0C, 0x19, 0x0B, 0x0F, 0x06, 0x05, 0x08, 0x08, 0x1F, 0x04, 0x11, 0x0F, 0x26, 0x2F, 0x1D]
+      - [0xB1, 0x00, 0x17, 0x19, 0x0F, 0x12, 0x05, 0x05, 0x08, 0x07, 0x1F, 0x03, 0x10, 0x10, 0x27, 0x2F, 0x1D]
+      - [0xFF, 0x77, 0x01, 0x00, 0x00, 0x11]  # Command2 BK1
+      - [0xB0, 0x10]
+      - [0xB1, 0x78]
+      - [0xB2, 0x87]
+      - [0xB3, 0x80]
+      - [0xB5, 0x4F]
+      - [0xB7, 0x85]
+      - [0xB8, 0x10]
+      - [0xB9, 0x10]
+      - [0xBC, 0x03]
+      - [0xC0, 0x89]
+      - [0xC1, 0x78]
+      - [0xC2, 0x78]
+      - [0xD0, 0x88]
+      - [0xE0, 0x00, 0x00, 0x02, 0x00, 0x00, 0x0C]
+      - [0xE1, 0x02, 0x8C, 0x04, 0x8C, 0x01, 0x8C, 0x03, 0x8C, 0x00, 0x44, 0x44]
+      - [0xE2, 0x03, 0x03, 0x03, 0x03, 0x00, 0x00, 0xD4, 0x00, 0x00, 0x00, 0xD4, 0x00]
+      - [0xE3, 0x00, 0x00, 0x33, 0x33]
+      - [0xE4, 0x44, 0x44]
+      - [0xE5, 0x09, 0xD2, 0x35, 0x8C, 0x0B, 0xD4, 0x35, 0x8C, 0x05, 0xCE, 0x35, 0x8C, 0x07, 0xD0, 0x35, 0x8C]
+      - [0xE6, 0x00, 0x00, 0x33, 0x33]
+      - [0xE7, 0x44, 0x44]
+      - [0xE8, 0x08, 0xD1, 0x35, 0x8C, 0x0A, 0xD3, 0x35, 0x8C, 0x04, 0xCD, 0x35, 0x8C, 0x06, 0xCF, 0x35, 0x8C]
+      - [0xEB, 0x00, 0x01, 0xE4, 0xE4, 0x44, 0x00]
+      - [0xED, 0x77, 0x66, 0x55, 0x44, 0xCA, 0xF1, 0x03, 0xBF, 0xFB, 0x30, 0x1F, 0xAC, 0x44, 0x55, 0x66, 0x77]
+      - [0xEF, 0x10, 0x0D, 0x04, 0x08, 0x3F, 0x1F]
+      - [0xFF, 0x77, 0x01, 0x00, 0x00, 0x13]  # Command2 BK3
+      - [0xE8, 0x00, 0x0E]
+      - [0xE8, 0x00, 0x0C]
+      - delay 20ms
+      - [0xE8, 0x00, 0x00]
+      - [0xFF, 0x77, 0x01, 0x00, 0x00, 0x00]  # Back to Command1
+      - [0x35, 0x00]
+      - [0x11]
+      - delay 120ms
+
+    # Test pattern: 4 color bands (Red/Green/Blue/Gray) + white border & X
+    update_interval: never
+    lambda: |-
+      const int w = it.get_width();
+      const int h = it.get_height();
+      const int band = h / 4;
+      it.filled_rectangle(0, 0,        w, band,          Color(255, 0, 0));
+      it.filled_rectangle(0, band,     w, band,          Color(0, 255, 0));
+      it.filled_rectangle(0, band * 2, w, band,          Color(0, 0, 255));
+      it.filled_rectangle(0, band * 3, w, h - band * 3,  Color(48, 48, 48));
+      it.rectangle(0, 0, w, h, Color(255, 255, 255));
+      it.rectangle(1, 1, w - 2, h - 2, Color(255, 255, 255));
+      it.line(0, 0, w - 1, h - 1, Color(255, 255, 255));
+      it.line(w - 1, 0, 0, h - 1, Color(255, 255, 255));
